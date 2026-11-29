@@ -1841,6 +1841,43 @@ def _queue_heartbeat() -> None:
         db.close()
 
 
+def _recover_failed_pretranslate() -> None:
+    """启动恢复：把失败的系统预热任务（user_id=0）重置回队列重跑。
+
+    预热失败的页是 failed 终态，worker 不会再碰——用户必须翻到那一页手动点
+    「翻译」才会重置（实测体验为「退出页面后就不翻译了，必须停在那个页面」）。
+    常见失败根因（水印拖垮整页、LLM 临时故障）修复部署后，重启服务即自动
+    重跑全部失败页，用户打开直接秒开。
+
+    防烧额度：只在 worker 启动时触发一次，本次重跑若再失败不会立即循环重试
+    （等下次重启）；用户手动任务（user_id>0）失败不自动重置——用户已放弃的
+    内容不反复消耗 LLM 额度。
+    """
+    from main import SessionLocal
+
+    db = SessionLocal()
+    try:
+        TranslationTask = _load_task_model()
+        rows = (
+            db.query(TranslationTask)
+            .filter(
+                TranslationTask.status == "failed",
+                TranslationTask.user_id == _PRETRANSLATE_USER_ID,
+            )
+            .all()
+        )
+        if not rows:
+            return
+        for t in rows:
+            t.status = "queued"
+            t.error = None
+            t.attempts = 0
+        db.commit()
+        print(f"[worker] 启动恢复：{len(rows)} 个失败的预热任务已重置回队列重跑")
+    finally:
+        db.close()
+
+
 def _worker_loop() -> None:
     """单 worker 主循环：串行消费数据库队列，空队列时小睡。绝不并发跑 OCR。"""
     print("[worker] 翻译任务 worker 已启动（单页串行模式：一张一张翻译）")
@@ -1848,6 +1885,10 @@ def _worker_loop() -> None:
         _recover_stuck_tasks()
     except Exception as exc:
         print(f"[worker] 启动恢复失败（不影响主循环）: {type(exc).__name__}: {exc}")
+    try:
+        _recover_failed_pretranslate()
+    except Exception as exc:
+        print(f"[worker] 失败预热恢复出错（不影响主循环）: {type(exc).__name__}: {exc}")
     last_heartbeat = 0.0
     while True:
         try:
