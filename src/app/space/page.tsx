@@ -97,6 +97,8 @@ export default function SpacePage() {
   const [avatarSrc, setAvatarSrc] = useState(ME_DEFAULT_AVATAR);
   const [bannerSrc, setBannerSrc] = useState(ME_DEFAULT_BANNER);
   const [myId, setMyId] = useState<number | null>(null);
+  // 我的个人标签（资料页设置）：/api/auth/me 返回，名片下方展示
+  const [myTags, setMyTags] = useState<string[]>([]);
 
   // 动态列表（来自后端数据库）+ 加载状态
   const [posts, setPosts] = useState<ApiPost[]>([]);
@@ -204,6 +206,7 @@ export default function SpacePage() {
         if (!res.ok) return;
         const data = await res.json();
         setMyId(data.user.id);
+        if (Array.isArray(data.user.tags)) setMyTags(data.user.tags);
         if (data.user.avatar_url) setAvatarSrc(data.user.avatar_url);
         if (data.user.cover_url) setBannerSrc(data.user.cover_url);
       } catch (err) {
@@ -504,6 +507,19 @@ export default function SpacePage() {
 
           <div className="pl-44 pr-6 pt-8">
             <p className="text-2xl font-bold text-zinc-900">{nickname}</p>
+            {/* 我的个人标签：资料页设置，空则不显示 */}
+            {myTags.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {myTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-medium text-violet-600"
+                  >
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* 统计区：动态数来自数据库，粉丝/获赞来自真实资料 */}

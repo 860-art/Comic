@@ -131,8 +131,8 @@ function toSocialPost(p: ApiPost): SocialPost {
     authorId: String(p.author_id),
     author: p.author_username,
     followers: 0,
-    // 作者个人标签（动态卡片展示）；liked_by 单独存映射给点赞用户区
-    tags: p.author_tags ?? [],
+    // 用户标签不在动态卡片展示（标签在空间页名片上）；liked_by 单独存映射给点赞用户区
+    tags: [],
     images:
       p.image_urls && p.image_urls.length > 0
         ? p.image_urls
@@ -153,6 +153,8 @@ export default function OtherSpacePage() {
   const router = useRouter();
   // 动态路由参数（useParams 更稳，避免使用 ctx.params）
   const [userId, setUserId] = useState<string | null>(null);
+  // 该用户的个人标签（资料页设置）：真实用户来自 /api/users/{id} 的 tags 字段
+  const [userTags, setUserTags] = useState<string[]>([]);
   const [user, setUser] = useState<SpaceUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [followed, setFollowed] = useState(false);
@@ -190,6 +192,28 @@ export default function OtherSpacePage() {
     setUserId(id || null);
     const followedNow = loadFollowIds().includes(id);
     setFollowed(followedNow);
+
+    // 广场/评论区入口一律跳 /space/[id]，不做「是不是自己」的前端判定；
+    // 点到自己时在这里检测（登录用户 id 与页面 id 相同）→ 重定向回我的空间。
+    // 旧会话 localStorage 没有 userId 时，调 /api/auth/me 比对兜底。
+    if (/^\d+$/.test(id)) {
+      const me = getAuth();
+      if (me.userId != null && me.userId === Number(id)) {
+        router.replace("/space");
+        return;
+      }
+      const token = getToken();
+      if (token && me.userId == null) {
+        fetch(`${API_BASE}/api/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (d?.user?.id === Number(id)) router.replace("/space");
+          })
+          .catch(() => {});
+      }
+    }
 
     // 1) 假数据用户：沿用本地帖子与统计
     const mock = SPACE_USERS.find((u) => u.id === id);
@@ -256,6 +280,8 @@ export default function OtherSpacePage() {
           fans: 0,
           baseLikes: 0,
         });
+        // 该用户的个人标签：名片下方展示
+        setUserTags(Array.isArray(profile.tags) ? profile.tags : []);
         setUserPosts(mine);
         setStats({
           fans: followedNow ? 1 : 0,
@@ -527,6 +553,19 @@ export default function OtherSpacePage() {
               <p className="mt-1 whitespace-nowrap text-xs tracking-tight text-zinc-500">
                 {stats.postCount} 动态 · 获赞 {stats.likes}
               </p>
+              {/* 该用户的个人标签：资料页设置，空则不显示 */}
+              {userTags.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {userTags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-medium text-violet-600"
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
             <button
               type="button"

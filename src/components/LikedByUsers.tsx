@@ -18,8 +18,9 @@ function avatarFallback(name: string): string {
 
 /**
  * 动态卡片「点赞那一排」下方的点赞用户区：
- * 每个点赞者一行 —— 头像 + 名字（点击跳对方空间）+ 该用户的个人标签 chips。
- * 点赞者不可能是自己（后端禁止给自己的动态点赞），一律跳 /space/[id]。
+ * 只显示头像 + 名字（点击跳对方空间）——用户标签在用户空间页里展示，
+ * 不出现在广场卡片中。点赞者不可能是自己（后端禁止给自己的动态点赞），
+ * 一律跳 /space/[id]。
  */
 export default function LikedByUsers({ users }: { users?: LikedByUser[] }) {
   const router = useRouter();
@@ -28,33 +29,24 @@ export default function LikedByUsers({ users }: { users?: LikedByUser[] }) {
   return (
     <div className="mt-3 border-t border-zinc-100 pt-3">
       <p className="text-xs text-zinc-400">赞过的用户</p>
-      <div className="mt-2 flex flex-col gap-2">
+      <div className="mt-2 flex flex-wrap items-center gap-3">
         {users.map((u) => (
-          <div key={u.id} className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              aria-label={`查看 ${u.username} 的空间`}
-              onClick={() => router.push(`/space/${u.id}`)}
-              className="flex min-w-0 items-center gap-1.5"
-            >
-              <img
-                src={u.avatar_url || avatarFallback(u.username)}
-                alt={`${u.username}的头像`}
-                className="h-6 w-6 shrink-0 rounded-full object-cover"
-              />
-              <span className="truncate text-xs font-medium text-zinc-700 hover:underline">
-                {u.username}
-              </span>
-            </button>
-            {u.tags.map((tag) => (
-              <span
-                key={tag}
-                className="shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] text-violet-500"
-              >
-                #{tag}
-              </span>
-            ))}
-          </div>
+          <button
+            key={u.id}
+            type="button"
+            aria-label={`查看 ${u.username} 的空间`}
+            onClick={() => router.push(`/space/${u.id}`)}
+            className="flex items-center gap-1.5"
+          >
+            <img
+              src={u.avatar_url || avatarFallback(u.username)}
+              alt={`${u.username}的头像`}
+              className="h-6 w-6 shrink-0 rounded-full object-cover"
+            />
+            <span className="text-xs font-medium text-zinc-700 hover:underline">
+              {u.username}
+            </span>
+          </button>
         ))}
       </div>
     </div>

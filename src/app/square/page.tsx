@@ -16,7 +16,7 @@ import {
   type SocialPost,
 } from "@/data/posts";
 import { formatTime } from "@/lib/time";
-import { getAuth, getToken } from "@/lib/auth";
+import { getToken } from "@/lib/auth";
 
 /**
  * 漫画广场：单篇卡片 Feed 流（玻璃拟态风格）。
@@ -57,8 +57,8 @@ function toSocialPost(p: ApiPost): SocialPost {
     authorId: String(p.author_id),
     author: p.author_username,
     followers: 0,
-    // 作者个人标签（卡片正文区展示）；liked_by 另行透传给点赞用户区
-    tags: p.author_tags ?? [],
+    // 标签不在广场卡片展示（用户标签在 TA 的空间页里）；liked_by 透传给点赞用户区
+    tags: [],
     images:
       p.image_urls && p.image_urls.length > 0
         ? p.image_urls
@@ -213,15 +213,12 @@ function FeedView({
     }
   };
 
-  // 头像/名字 → 跳转对应空间（自己 → /space，他人 → /space/[id]）：
-  // 优先用登录用户 id 与帖子 author_id 比较（比用户名可靠，切换账号不再误判）；
-  // 旧会话 localStorage 没有 id 时才退回用户名比较
+  // 头像/名字 → 一律按帖子的 author_id 跳对应空间 /space/[id]。
+  // 绝不做「是不是自己」的前端判定（旧版用用户名比较曾把别人误判成自己，
+  // 点 AO 管理员却弹自己的页面）；点自己 → /space/[id] 页检测到自己后
+  // 自动重定向回 /space（我的空间）。
   const openAuthorSpace = () => {
-    const me = getAuth();
-    const isSelf =
-      (me.userId != null && post.authorId === String(me.userId)) ||
-      (me.isLoggedIn && post.author === me.username);
-    router.push(isSelf ? "/space" : getSpaceHref(post.authorId));
+    router.push(getSpaceHref(post.authorId));
   };
   // 评论列表：真实帖子统一从后端 GET /api/posts/{id}/comments 读取，
   // 与漫画详情页/他人空间页共用同一数据源（本地库只用于本地种子帖子）
