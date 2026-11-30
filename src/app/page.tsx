@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { BookOpen, ChevronRight, Search, X } from "lucide-react";
 import ComicCard from "@/components/ComicCard";
+import CollapsibleTagRow from "@/components/CollapsibleTagRow";
 import SectionTitle from "@/components/SectionTitle";
 import { ROUTES } from "@/lib/navigation";
 import { API_BASE } from "@/lib/api";
@@ -128,7 +129,8 @@ function HomeContent() {
     });
   }, [comics, query]);
 
-  // 热门标签：从真实漫画数据按出现频次取前 6 个，点击即搜索（不写死假标签）
+  // 热门标签：从真实漫画数据按出现频次取前 24 个（超过 2 排由
+  // CollapsibleTagRow 实测折叠，第二排末尾出现紫色「更多」），点击即搜索
   const hotTags = useMemo(() => {
     const counts = new Map<string, number>();
     for (const c of comics) {
@@ -136,7 +138,7 @@ function HomeContent() {
     }
     return [...counts.entries()]
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 6)
+      .slice(0, 24)
       .map(([t]) => t);
   }, [comics]);
 
@@ -193,27 +195,30 @@ function HomeContent() {
               搜索
             </button>
           </form>
-          {/* 真实数据驱动的热门标签，点击直接填入并搜索 */}
+          {/* 真实数据驱动的热门标签，点击直接填入并搜索；超过 2 排折叠 + 紫色「更多」 */}
           {hotTags.length > 0 && (
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <span className="text-xs text-zinc-400">热门标签</span>
-              {hotTags.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => {
+            <div className="mt-4 flex items-start justify-center gap-2">
+              <span className="shrink-0 pt-1 text-xs text-zinc-400">
+                热门标签
+              </span>
+              <div className="min-w-0 flex-1">
+                <CollapsibleTagRow
+                  tags={hotTags}
+                  onSelect={(tag) => {
                     setKeyword(tag);
                     syncSearchUrl(tag);
                   }}
-                  className={`rounded-full border px-3 py-1 text-xs transition-colors ${
-                    query === tag
-                      ? "border-violet-400 bg-violet-500 text-white"
-                      : "border-zinc-200 bg-white/70 text-zinc-600 hover:border-violet-300 hover:text-violet-600"
-                  }`}
-                >
-                  {tag}
-                </button>
-              ))}
+                  chipClass={(tag) =>
+                    `rounded-full border px-3 py-1 text-xs transition-colors ${
+                      query === tag
+                        ? "border-violet-400 bg-violet-500 text-white"
+                        : "border-zinc-200 bg-white/70 text-zinc-600 hover:border-violet-300 hover:text-violet-600"
+                    }`
+                  }
+                  containerClass="justify-center"
+                  size="sm"
+                />
+              </div>
             </div>
           )}
         </div>
