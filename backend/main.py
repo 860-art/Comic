@@ -74,7 +74,10 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expi
 # 缺省值仅用于本地开发，生产环境不设置会导致 Token 可被伪造
 SECRET_KEY = os.getenv("SECRET_KEY", "aolicom-dev-secret-change-me-in-production")
 ALGORITHM = "HS256"
-TOKEN_EXPIRE_DAYS = 7  # Token 有效期：7 天
+# 登录有效期：手机端几天不打开就掉登录，7 天太短（实测翻译请求 401
+# "Token 无效或已过期"，页面还卡在「翻译中」）。默认 30 天，可用环境变量覆盖。
+# 注意：SECRET_KEY 若变化会让所有已签发 Token 立即失效，部署时务必保持固定。
+TOKEN_EXPIRE_DAYS = int(os.getenv("TOKEN_EXPIRE_DAYS", "30") or "30")
 
 # 密码哈希：直接使用原生 bcrypt（passlib 1.7.4 与新版 bcrypt 的兼容层存在
 # "password cannot be longer than 72 bytes" 误报 bug，绕过它彻底规避）

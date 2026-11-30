@@ -45,7 +45,10 @@ export default function LoginPage() {
       const data = await res.json();
       // 关键：保存 JWT token 与用户名，之后所有页面据此判断登录态
       saveLoginSession(data.user?.username ?? email.trim(), data.access_token);
-      router.push(ROUTES.home);
+      // 「登录已过期」跳过来时带 ?next= 阅读页地址 → 登录后直接回原页面；
+      // 只接受站内绝对路径，防止开放重定向（//evil.com、http://...）
+      const next = new URLSearchParams(window.location.search).get("next");
+      router.push(next && next.startsWith("/") && !next.startsWith("//") ? next : ROUTES.home);
     } catch (err) {
       console.error("[登录] 请求失败：", err);
       setError("无法连接服务器，请确认后端已启动");

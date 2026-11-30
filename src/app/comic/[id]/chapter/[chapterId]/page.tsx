@@ -19,7 +19,7 @@ import { type Comic } from "@/data/mockData";
 import { saveReadingProgress } from "@/lib/reading-history";
 
 import { API_BASE } from "@/lib/api";
-import { getToken } from "@/lib/auth";
+import { getToken, mockLogout } from "@/lib/auth";
 
 /** 后端 GET /api/comics/{id} 返回的数据结构 */
 interface ApiComicDetail {
@@ -117,6 +117,8 @@ export default function ComicReadPage({
   const anyLoading = Object.values(pageStatus).some((s) => s === "loading");
   // 每页翻译开始时间（毫秒时间戳）：用于「翻译超过 2 分钟」的卡死判定
   const pageStartRef = useRef<Record<number, number>>({});
+  // 登录过期标志：401 后整章循环立即停止，避免每页都弹一次「重新登录」
+  const authExpiredRef = useRef(false);
   // 滴答时钟：仅存在翻译中的页面时每 10 秒触发一次重渲染，驱动超时按钮出现
   const [nowTick, setNowTick] = useState(0);
   // 注意：所有 Hook 必须放在组件顶部、任何提前 return 之前，
@@ -288,6 +290,29 @@ export default function ComicReadPage({
    * queued/processing 返回同一 task_id 绝不重复执行；failed 未超限自动重置排队。
    * 一张一张提交：当前页面完成（成功或失败）后才提交下一页。
    */
+  /**
+   * 登录过期统一处理：清掉本地失效 Token（否则再点翻译还是 401）、
+   * 明确提示「重新登录」并跳登录页（next 带回当前阅读页），
+   * 同时本页状态复位为 error —— 顶部按钮不再永远卡在「翻译中」。
+   */
+  const handleAuthExpired = () => {
+    authExpiredRef.current = true;
+    mockLogout();
+    // 所有 loading 页一并复位：多页章节里其它页不能继续显示「翻译中」
+    setPageStatus((prev) => {
+      const next = { ...prev };
+      for (const k of Object.keys(next)) {
+        if (next[Number(k)] === "loading") next[Number(k)] = "error";
+      }
+      return next;
+    });
+    setToastMsg("登录已过期，请重新登录");
+    setTimeout(() => {
+      const back = encodeURIComponent(window.location.pathname + window.location.search);
+      window.location.href = `${ROUTES.login}?next=${back}`;
+    }, 1500);
+  };
+
   const runTaskForPage = async (
     src: string,
     i: number,
@@ -299,8 +324,7 @@ export default function ComicReadPage({
       const token = getToken();
       if (!token) {
         setPageStatus((prev) => ({ ...prev, [i]: "error" }));
-        setToastMsg("请先登录后再使用 AI 翻译");
-        setTimeout(() => setToastMsg(null), 2200);
+        handleAuthExpired();
         return false;
       }
       const res = await fetch(`${API_BASE}/api/translate/tasks`, {
@@ -321,6 +345,13 @@ export default function ComicReadPage({
         }),
       });
       const data = await res.json().catch(() => null);
+      if (res.status === 401) {
+        // 后端 get_current_user 的 401 detail 是「Token 无效或已过期」，
+        // 原样弹给用户看不懂，还会让页面状态卡在 loading
+        setPageStatus((prev) => ({ ...prev, [i]: "error" }));
+        handleAuthExpired();
+        return false;
+      }
       if (!res.ok || !data?.task_id) {
         setPageStatus((prev) => ({ ...prev, [i]: "error" }));
         setToastMsg(data?.detail ?? "任务提交失败");
@@ -337,9 +368,17 @@ export default function ComicReadPage({
         setPageStatus((prev) => ({ ...prev, [i]: "error" }));
         return false;
       }
-      // queued / processing → 每 2 秒轮询一次，直到 done/failed
+      // queued / processing → 每 2 秒轮询一次，直到 done/failed。
+      // 硬超时 5 分钟：后端预热队列积压时也不让页面永远卡「翻译中」
       const taskId: number = data.task_id;
+      const deadline = Date.now() + 5 * 60 * 1000;
       for (;;) {
+        if (Date.now() > deadline) {
+          setPageStatus((prev) => ({ ...prev, [i]: "error" }));
+          setToastMsg("翻译排队超时，请稍后点「重新翻译」重试");
+          setTimeout(() => setToastMsg(null), 3000);
+          return false;
+        }
         await new Promise((r) => setTimeout(r, 2000));
         const poll = await fetch(`${API_BASE}/api/translate/tasks/${taskId}`);
         const pd = await poll.json().catch(() => null);
@@ -390,6 +429,7 @@ export default function ComicReadPage({
       setTimeout(() => setToastMsg(null), 2000);
       return;
     }
+    authExpiredRef.current = false; // 新一轮翻译重置过期标志
     setIsTranslateDrawerOpen(false);
     setShowTranslated(true); // 立即切到译文模式：先完成的页面马上展示气泡
 
@@ -403,9 +443,11 @@ export default function ComicReadPage({
     // 后端 worker 单页串行执行，先完成的页面先渲染
     let okCount = 0;
     for (let i = 0; i < pages.length; i++) {
+      if (authExpiredRef.current) break; // 登录过期 → 停止整章，避免每页重复弹窗
       const ok = await runTaskForPage(pages[i], i, force);
       if (ok) okCount++;
     }
+    if (authExpiredRef.current) return; // 已安排跳登录页，不覆盖提示
 
     setToastMsg(
       okCount === pages.length
