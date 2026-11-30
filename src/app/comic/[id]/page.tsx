@@ -60,6 +60,8 @@ interface ApiCommentRow {
   content: string;
   author_id: number;
   author_username: string;
+  /** 评论者身份（"admin"/"user"）：管理员昵称染紫 */
+  author_role?: string | null;
   avatar_url: string | null;
   image_url?: string | null;
   created_at: string;
@@ -70,6 +72,7 @@ function toCommentItem(c: ApiCommentRow): CommentItem {
   return {
     id: `db-${c.id}`,
     author: c.author_username,
+    authorRole: c.author_role ?? undefined,
     avatar: c.avatar_url ?? undefined,
     color: "bg-violet-200",
     time: formatTime(c.created_at),

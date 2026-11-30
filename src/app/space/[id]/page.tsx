@@ -31,7 +31,7 @@ import {
   type UserStats,
 } from "@/data/posts";
 import { API_BASE } from "@/lib/api";
-import { getAuth, getToken } from "@/lib/auth";
+import { getAuth, getToken, isAdminRole } from "@/lib/auth";
 import { dataUrlToFile, uploadImage } from "@/lib/upload";
 import { formatTime } from "@/lib/time";
 
@@ -80,6 +80,8 @@ interface ApiPost {
   mention_username?: string | null;
   author_id: number;
   author_username: string;
+  /** 作者身份（"admin"/"user"）：管理员昵称染紫 */
+  author_role?: string | null;
   /** 作者个人标签（资料页设置），旧版后端无此字段 */
   author_tags?: string[] | null;
   /** 点赞者列表（含个人标签），旧版后端无此字段 */
@@ -94,6 +96,8 @@ interface ApiComment {
   id: number;
   actor_id: number;
   actor_username: string;
+  /** 评论者身份（"admin"/"user"）：管理员昵称染紫 */
+  actor_role?: string | null;
   actor_avatar?: string | null;
   content: string;
   image_url?: string | null;
@@ -114,6 +118,7 @@ function apiCommentToItem(c: ApiComment): CommentItem {
     id: `c-${c.id}`,
     author: c.actor_username,
     authorId: String(c.actor_id),
+    authorRole: c.actor_role ?? undefined,
     avatar: c.actor_avatar || undefined,
     color: COMMENT_COLORS[c.id % COMMENT_COLORS.length],
     time: formatTime(c.created_at),
@@ -130,6 +135,7 @@ function toSocialPost(p: ApiPost): SocialPost {
     title: "",
     authorId: String(p.author_id),
     author: p.author_username,
+    authorRole: p.author_role ?? undefined,
     followers: 0,
     // 用户标签不在动态卡片展示（标签在空间页名片上）；liked_by 单独存映射给点赞用户区
     tags: [],
@@ -155,6 +161,8 @@ export default function OtherSpacePage() {
   const [userId, setUserId] = useState<string | null>(null);
   // 该用户的个人标签（资料页设置）：真实用户来自 /api/users/{id} 的 tags 字段
   const [userTags, setUserTags] = useState<string[]>([]);
+  // 该用户的身份（"admin"/"user"）：名片与动态卡片里的昵称，管理员染紫
+  const [userRole, setUserRole] = useState<string | undefined>(undefined);
   const [user, setUser] = useState<SpaceUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [followed, setFollowed] = useState(false);
@@ -280,8 +288,9 @@ export default function OtherSpacePage() {
           fans: 0,
           baseLikes: 0,
         });
-        // 该用户的个人标签：名片下方展示
+        // 该用户的个人标签：名片下方展示；身份用于昵称染紫
         setUserTags(Array.isArray(profile.tags) ? profile.tags : []);
+        setUserRole(profile.role ?? undefined);
         setUserPosts(mine);
         setStats({
           fans: followedNow ? 1 : 0,
@@ -460,6 +469,7 @@ export default function OtherSpacePage() {
         id: n.id,
         actor_id: n.actor_id,
         actor_username: n.actor_username,
+        actor_role: n.actor_role,
         actor_avatar: n.actor_avatar,
         content: text,
         image_url: n.image_url,
@@ -545,7 +555,13 @@ export default function OtherSpacePage() {
           {/* 名字 + 关注按钮 + 粉丝数 */}
           <div className="flex items-start pl-44 pr-6 pt-8">
             <div className="min-w-0 flex-1">
-              <p className="text-2xl font-bold text-zinc-900">{user.name}</p>
+              <p
+                className={`text-2xl font-bold ${
+                  isAdminRole(userRole) ? "text-violet-600" : "text-zinc-900"
+                }`}
+              >
+                {user.name}
+              </p>
               {/* 粉丝 / 动态·获赞：窄屏也强制单行，不被右侧关注按钮挤到折行分段 */}
               <p className="mt-2 whitespace-nowrap text-sm text-zinc-500">
                 {formatFans(stats.fans)} 粉丝
@@ -601,7 +617,11 @@ export default function OtherSpacePage() {
                   }}
                   className="h-10 w-10 rounded-full object-cover"
                 />
-                <p className="text-sm font-semibold text-zinc-900">
+                <p
+                  className={`text-sm font-semibold ${
+                    isAdminRole(userRole) ? "text-violet-600" : "text-zinc-900"
+                  }`}
+                >
                   {user.name}
                 </p>
                 <span className="ml-auto text-xs text-zinc-400">

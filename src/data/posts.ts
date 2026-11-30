@@ -16,6 +16,8 @@ export interface SocialPost {
   /** "me" 表示当前用户，其余对应 SPACE_USERS.id */
   authorId: string;
   author: string;
+  /** 作者身份（"admin"/"user"）：管理员昵称显示紫色 */
+  authorRole?: string;
   /** 粉丝数（数字，便于关注 +1 联动） */
   followers: number;
   tags: string[];

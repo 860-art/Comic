@@ -2,12 +2,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { isAdminRole } from "@/lib/auth";
 
 /** 后端 GET /api/posts 返回的 liked_by 单条结构（点赞者公开信息 + 个人标签） */
 export interface LikedByUser {
   id: number;
   username: string;
   avatar_url: string | null;
+  role?: string;
   tags: string[];
 }
 
@@ -43,7 +45,11 @@ export default function LikedByUsers({ users }: { users?: LikedByUser[] }) {
               alt={`${u.username}的头像`}
               className="h-6 w-6 shrink-0 rounded-full object-cover"
             />
-            <span className="text-xs font-medium text-zinc-700 hover:underline">
+            <span
+              className={`text-xs font-medium hover:underline ${
+                isAdminRole(u.role) ? "text-violet-600" : "text-zinc-700"
+              }`}
+            >
               {u.username}
             </span>
           </button>

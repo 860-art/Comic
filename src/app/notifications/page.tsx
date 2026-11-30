@@ -3,7 +3,7 @@
 import { ArrowLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { getToken } from "@/lib/auth";
+import { getToken, isAdminRole } from "@/lib/auth";
 
 import { API_BASE } from "@/lib/api";
 
@@ -39,6 +39,8 @@ interface ApiNotification {
   title: string | null;
   actor_id: number;
   actor_username: string;
+  /** 触发者身份（"admin"/"user"）：管理员昵称染紫 */
+  actor_role?: string | null;
   actor_avatar: string | null;
   recipient_id: number | null;
   post_id: number | null;
@@ -60,6 +62,8 @@ interface UnifiedItem {
   content: string;
   /** 互动触发者（官方公告为空） */
   actorUsername?: string;
+  /** 触发者身份（"admin"/"user"）：管理员昵称染紫 */
+  actorRole?: string;
   actorAvatar?: string;
   /** 关联帖子 id（互动通知跳转广场定位用） */
   postId?: number;
@@ -176,6 +180,7 @@ export default function NotificationsPage() {
         title: n.title ?? undefined,
         content: n.content ?? "",
         actorUsername: n.actor_username || undefined,
+        actorRole: n.actor_role ?? undefined,
         actorAvatar: n.actor_avatar ?? undefined,
         postId: n.post_id ?? undefined,
         numericId: n.id,
@@ -377,7 +382,13 @@ export default function NotificationsPage() {
                         </p>
                       ) : (
                         <p className="text-sm text-zinc-900">
-                          <span className="font-semibold">
+                          <span
+                            className={`font-semibold ${
+                              isAdminRole(item.actorRole)
+                                ? "text-violet-600"
+                                : ""
+                            }`}
+                          >
                             {item.actorUsername}
                           </span>
                           <span className="text-zinc-700">

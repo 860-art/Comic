@@ -649,6 +649,8 @@ def post_to_dict(post: Post, db: Session | None = None) -> dict:
         "mention_username": post.mention_user.username if post.mention_user else None,
         "author_id": post.author_id,
         "author_username": post.author.username,
+        # 作者身份（admin/user）：前端据此把管理员昵称染成紫色
+        "author_role": post.author.role,
         "author_tags": _user_tags_list(post.author.tags),
         "likes": post.likes,
         "created_at": post.created_at.replace(tzinfo=timezone.utc).isoformat(),
@@ -668,6 +670,7 @@ def post_to_dict(post: Post, db: Session | None = None) -> dict:
                 "id": u.id,
                 "username": u.username,
                 "avatar_url": u.avatar_url,
+                "role": u.role,
                 "tags": _user_tags_list(u.tags),
             }
             for u in likers
@@ -1006,6 +1009,8 @@ def comment_to_dict(c: Comment) -> dict:
         "comic_id": c.comic_id,
         "author_id": c.author_id,
         "author_username": c.author.username,
+        # 作者身份（admin/user）：前端把管理员昵称染成紫色
+        "author_role": c.author.role,
         "avatar_url": c.author.avatar_url,
         "image_url": c.image_url,
         "created_at": c.created_at.replace(tzinfo=timezone.utc).isoformat(),
@@ -1068,6 +1073,8 @@ def notification_to_dict(n: Notification) -> dict:
         "type": n.type,
         "actor_id": n.actor_id,
         "actor_username": n.actor.username,
+        # 触发者身份（admin/user）：前端把管理员昵称染成紫色
+        "actor_role": n.actor.role,
         "actor_avatar": n.actor.avatar_url,
         "recipient_id": n.recipient_id,
         "post_id": n.post_id,
@@ -1791,6 +1798,8 @@ def public_user_profile(user_id: int, db: Session = Depends(get_db)):
     return {
         "id": target.id,
         "username": target.username,
+        # 身份（admin/user）：前端把管理员昵称染成紫色
+        "role": target.role,
         "avatar_url": target.avatar_url,
         "cover_url": target.cover_url,
         "signature": target.signature,
@@ -2193,6 +2202,8 @@ def list_post_comments(
             "id": n.id,
             "actor_id": n.actor_id,
             "actor_username": n.actor.username,
+            # 触发者身份（admin/user）：前端把管理员昵称染成紫色
+            "actor_role": n.actor.role,
             "actor_avatar": n.actor.avatar_url,
             "content": n.content,
             "image_url": n.image_url,

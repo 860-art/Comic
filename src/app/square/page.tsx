@@ -16,7 +16,7 @@ import {
   type SocialPost,
 } from "@/data/posts";
 import { formatTime } from "@/lib/time";
-import { getToken } from "@/lib/auth";
+import { getToken, isAdminRole } from "@/lib/auth";
 
 /**
  * 漫画广场：单篇卡片 Feed 流（玻璃拟态风格）。
@@ -41,6 +41,8 @@ interface ApiPost {
   mention_username?: string | null;
   author_id: number;
   author_username: string;
+  /** 作者身份（"admin"/"user"）：管理员昵称染紫 */
+  author_role?: string | null;
   /** 作者个人标签（资料页设置），旧版后端无此字段 */
   author_tags?: string[] | null;
   /** 点赞者列表（含个人标签），旧版后端无此字段 */
@@ -56,6 +58,7 @@ function toSocialPost(p: ApiPost): SocialPost {
     title: "",
     authorId: String(p.author_id),
     author: p.author_username,
+    authorRole: p.author_role ?? undefined,
     followers: 0,
     // 标签不在广场卡片展示（用户标签在 TA 的空间页里）；liked_by 透传给点赞用户区
     tags: [],
@@ -108,6 +111,8 @@ interface ApiCommentRow {
   id: number;
   actor_id: number;
   actor_username: string;
+  /** 评论者身份（"admin"/"user"）：管理员昵称染紫 */
+  actor_role?: string | null;
   actor_avatar?: string | null;
   content: string;
   image_url?: string | null;
@@ -121,6 +126,7 @@ function toCommentItem(c: ApiCommentRow): CommentItem {
     id: `c-${c.id}`,
     author: c.actor_username,
     authorId: String(c.actor_id),
+    authorRole: c.actor_role ?? undefined,
     avatar: c.actor_avatar || undefined,
     color: COMMENT_COLORS[c.id % COMMENT_COLORS.length],
     time: formatTime(c.created_at),
@@ -351,6 +357,7 @@ function FeedView({
           id: `c-${n.id}`,
           author: n.actor_username,
           authorId: n.actor_id != null ? String(n.actor_id) : undefined,
+          authorRole: n.actor_role ?? undefined,
           avatar: n.actor_avatar ?? undefined,
           color: "bg-violet-200",
           time: "刚刚",
@@ -544,7 +551,13 @@ function FeedView({
                   onClick={openAuthorSpace}
                   className="min-w-0 text-left"
                 >
-                  <p className="truncate text-sm font-medium text-gray-900 hover:underline">
+                  <p
+                    className={`truncate text-sm font-medium hover:underline ${
+                      isAdminRole(post.authorRole)
+                        ? "text-violet-600"
+                        : "text-gray-900"
+                    }`}
+                  >
                     {post.author}
                   </p>
                   <p className="text-xs text-gray-500">

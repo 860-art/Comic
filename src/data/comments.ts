@@ -10,6 +10,8 @@ export interface CommentItem {
   author: string;
   /** 评论作者的数据库用户 id（字符串化）：跳转对方空间用，不再依赖假数据用户表 */
   authorId?: string;
+  /** 评论作者身份（"admin"/"user"）：管理员昵称显示紫色 */
+  authorRole?: string;
   /** 头像图片地址；为空时组件用 ui-avatars.com 网络默认图兜底 */
   avatar?: string;
   /** 头像背景色（Tailwind 类名），无头像时的兜底背景 */

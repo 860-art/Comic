@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ImagePlus, Plus, ThumbsUp, X } from "lucide-react";
 import { findUserByName, getSpaceHref } from "@/data/posts";
-import { getAuth } from "@/lib/auth";
+import { getAuth, isAdminRole } from "@/lib/auth";
 import { type CommentItem } from "@/data/comments";
 
 /**
@@ -81,7 +81,9 @@ function CommentItemView({
         <button
           type="button"
           onClick={openSpace}
-          className="text-sm font-bold text-gray-900 hover:underline"
+          className={`text-sm font-bold hover:underline ${
+            isAdminRole(comment.authorRole) ? "text-violet-600" : "text-gray-900"
+          }`}
         >
           @{comment.author}
         </button>

@@ -53,3 +53,8 @@ export function mockLogout() {
   window.localStorage.removeItem(USERNAME_KEY);
   window.localStorage.removeItem(USER_ID_KEY);
 }
+
+/** 是否管理员：后端 user.role === "admin"（昵称染紫等身份展示用） */
+export function isAdminRole(role?: string | null): boolean {
+  return role === "admin";
+}

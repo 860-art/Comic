@@ -21,7 +21,7 @@ import CommentDrawer from "@/components/CommentDrawer";
 import { type CommentItem } from "@/data/comments";
 import { ROUTES } from "@/lib/navigation";
 import { ALL_TAGS } from "@/data/mockData";
-import { getToken } from "@/lib/auth";
+import { getToken, isAdminRole } from "@/lib/auth";
 import { formatTime } from "@/lib/time";
 import { ME_DEFAULT_AVATAR, ME_DEFAULT_BANNER, ME_DEFAULT_NAME } from "@/data/posts";
 
@@ -56,6 +56,8 @@ interface ApiComment {
   id: number;
   actor_id: number;
   actor_username: string;
+  /** 评论者身份（"admin"/"user"）：管理员昵称染紫 */
+  actor_role?: string | null;
   actor_avatar?: string | null;
   content: string;
   image_url?: string | null;
@@ -75,6 +77,8 @@ function apiCommentToItem(c: ApiComment): CommentItem {
   return {
     id: `c-${c.id}`,
     author: c.actor_username,
+    authorId: c.actor_id != null ? String(c.actor_id) : undefined,
+    authorRole: c.actor_role ?? undefined,
     avatar: c.actor_avatar || undefined,
     color: COMMENT_COLORS[c.id % COMMENT_COLORS.length],
     time: formatTime(c.created_at),
@@ -99,6 +103,8 @@ export default function SpacePage() {
   const [myId, setMyId] = useState<number | null>(null);
   // 我的个人标签（资料页设置）：/api/auth/me 返回，名片下方展示
   const [myTags, setMyTags] = useState<string[]>([]);
+  // 我的身份（"admin"/"user"）：名片与动态卡片里的昵称，管理员染紫
+  const [myRole, setMyRole] = useState<string | undefined>(undefined);
 
   // 动态列表（来自后端数据库）+ 加载状态
   const [posts, setPosts] = useState<ApiPost[]>([]);
@@ -207,6 +213,7 @@ export default function SpacePage() {
         const data = await res.json();
         setMyId(data.user.id);
         if (Array.isArray(data.user.tags)) setMyTags(data.user.tags);
+        setMyRole(data.user.role ?? undefined);
         if (data.user.avatar_url) setAvatarSrc(data.user.avatar_url);
         if (data.user.cover_url) setBannerSrc(data.user.cover_url);
       } catch (err) {
@@ -437,6 +444,7 @@ export default function SpacePage() {
         id: n.id,
         actor_id: n.actor_id,
         actor_username: n.actor_username,
+        actor_role: n.actor_role,
         actor_avatar: n.actor_avatar,
         content: text,
         image_url: n.image_url,
@@ -506,7 +514,13 @@ export default function SpacePage() {
           />
 
           <div className="pl-44 pr-6 pt-8">
-            <p className="text-2xl font-bold text-zinc-900">{nickname}</p>
+            <p
+              className={`text-2xl font-bold ${
+                isAdminRole(myRole) ? "text-violet-600" : "text-zinc-900"
+              }`}
+            >
+              {nickname}
+            </p>
             {/* 我的个人标签：资料页设置，空则不显示 */}
             {myTags.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -572,7 +586,11 @@ export default function SpacePage() {
                     }}
                     className="h-10 w-10 rounded-full object-cover"
                   />
-                  <p className="text-sm font-semibold text-zinc-900">
+                  <p
+                    className={`text-sm font-semibold ${
+                      isAdminRole(myRole) ? "text-violet-600" : "text-zinc-900"
+                    }`}
+                  >
                     {post.author_username}
                   </p>
                   <span className="ml-auto text-xs text-zinc-400">
