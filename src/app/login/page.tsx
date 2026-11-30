@@ -43,8 +43,12 @@ export default function LoginPage() {
         return;
       }
       const data = await res.json();
-      // 关键：保存 JWT token 与用户名，之后所有页面据此判断登录态
-      saveLoginSession(data.user?.username ?? email.trim(), data.access_token);
+      // 关键：保存 JWT token、用户名与用户 id（空间页跳转用 id 判定「是不是自己」）
+      saveLoginSession(
+        data.user?.username ?? email.trim(),
+        data.access_token,
+        typeof data.user?.id === "number" ? data.user.id : undefined
+      );
       // 「登录已过期」跳过来时带 ?next= 阅读页地址 → 登录后直接回原页面；
       // 只接受站内绝对路径，防止开放重定向（//evil.com、http://...）
       const next = new URLSearchParams(window.location.search).get("next");

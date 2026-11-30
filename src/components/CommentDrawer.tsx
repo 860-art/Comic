@@ -40,12 +40,20 @@ function CommentItemView({
   compact?: boolean;
 }) {
   const router = useRouter();
-  // 点击头像/名字 → 跳转到对应用户空间（当前登录用户 → /space，其他 → /space/[id]）：
-  // 用登录用户名与评论作者名比较（后端 username 唯一），命中即自己的空间
+  // 点击头像/名字 → 跳转到对应用户空间（自己 → /space，他人 → /space/[id]）：
+  // 真实评论带 authorId（后端 actor_id），优先用 id 判定是否自己的评论（比用户名可靠）；
+  // 假数据/旧数据无 authorId 时才退回用户名比较与本地假数据用户表
   const openSpace = () => {
     const me = getAuth();
-    if (me.isLoggedIn && comment.author === me.username) {
+    const isSelf =
+      (me.userId != null && comment.authorId === String(me.userId)) ||
+      (me.isLoggedIn && comment.author === me.username);
+    if (isSelf) {
       router.push("/space");
+      return;
+    }
+    if (comment.authorId) {
+      router.push(getSpaceHref(comment.authorId));
       return;
     }
     const user = findUserByName(comment.author);

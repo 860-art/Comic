@@ -5,6 +5,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AtSign, Flame, Heart, MessageCircle } from "lucide-react";
 import CommentDrawer, { type CommentItem } from "@/components/CommentDrawer";
+import LikedByUsers, { type LikedByUser } from "@/components/LikedByUsers";
 import {
   ME_ID,
   displayTitle,
@@ -40,6 +41,10 @@ interface ApiPost {
   mention_username?: string | null;
   author_id: number;
   author_username: string;
+  /** 作者个人标签（资料页设置），旧版后端无此字段 */
+  author_tags?: string[] | null;
+  /** 点赞者列表（含个人标签），旧版后端无此字段 */
+  liked_by?: LikedByUser[];
   likes: number;
   created_at: string;
 }
@@ -52,7 +57,8 @@ function toSocialPost(p: ApiPost): SocialPost {
     authorId: String(p.author_id),
     author: p.author_username,
     followers: 0,
-    tags: [],
+    // 作者个人标签（卡片正文区展示）；liked_by 另行透传给点赞用户区
+    tags: p.author_tags ?? [],
     images:
       p.image_urls && p.image_urls.length > 0
         ? p.image_urls
@@ -114,6 +120,7 @@ function toCommentItem(c: ApiCommentRow): CommentItem {
   return {
     id: `c-${c.id}`,
     author: c.actor_username,
+    authorId: String(c.actor_id),
     avatar: c.actor_avatar || undefined,
     color: COMMENT_COLORS[c.id % COMMENT_COLORS.length],
     time: formatTime(c.created_at),
@@ -152,9 +159,12 @@ function savePostComments(postId: string, list: CommentItem[]) {
 /** 单篇文章视图（每次切换文章都会重新挂载，滚动位置与吸顶状态自动重置） */
 function FeedView({
   post,
+  likedBy,
   onSwipe,
 }: {
   post: SocialPost;
+  /** 该动态的点赞用户列表（后端 liked_by），在点赞排下方展示头像+名字+个人标签 */
+  likedBy?: LikedByUser[];
   /** 短视频式手势回调："next" 上一篇→下一篇，"prev" 反之 */
   onSwipe: (dir: "next" | "prev") => void;
 }) {
@@ -204,14 +214,14 @@ function FeedView({
   };
 
   // 头像/名字 → 跳转对应空间（自己 → /space，他人 → /space/[id]）：
-  // 用登录用户名与帖子作者名比较（后端 username 唯一），命中即自己的空间
+  // 优先用登录用户 id 与帖子 author_id 比较（比用户名可靠，切换账号不再误判）；
+  // 旧会话 localStorage 没有 id 时才退回用户名比较
   const openAuthorSpace = () => {
     const me = getAuth();
-    if (me.isLoggedIn && post.author === me.username) {
-      router.push("/space");
-      return;
-    }
-    router.push(getSpaceHref(post.authorId));
+    const isSelf =
+      (me.userId != null && post.authorId === String(me.userId)) ||
+      (me.isLoggedIn && post.author === me.username);
+    router.push(isSelf ? "/space" : getSpaceHref(post.authorId));
   };
   // 评论列表：真实帖子统一从后端 GET /api/posts/{id}/comments 读取，
   // 与漫画详情页/他人空间页共用同一数据源（本地库只用于本地种子帖子）
@@ -343,6 +353,7 @@ function FeedView({
         {
           id: `c-${n.id}`,
           author: n.actor_username,
+          authorId: n.actor_id != null ? String(n.actor_id) : undefined,
           avatar: n.actor_avatar ?? undefined,
           color: "bg-violet-200",
           time: "刚刚",
@@ -603,6 +614,9 @@ function FeedView({
                   {commentsList.length}
                 </button>
               </div>
+
+              {/* 点赞用户区：每个点赞者头像/名字（点击跳对方空间）+ 该用户的个人标签 */}
+              <LikedByUsers users={likedBy} />
             </div>
           </article>
         </div>
@@ -651,6 +665,8 @@ function SquareFeed() {
   const router = useRouter();
   // 真实数据源：后端数据库 GET /api/posts，挂载后按规则排序（定位/随机）
   const [posts, setPosts] = useState<SocialPost[]>([]);
+  // 每条动态的点赞用户（后端 liked_by）：key = "db-{id}"，FeedView 点赞排下方展示
+  const [likedByMap, setLikedByMap] = useState<Record<string, LikedByUser[]>>({});
   const [loading, setLoading] = useState(true);
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -661,6 +677,9 @@ function SquareFeed() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data: ApiPost[] = await res.json();
         const mapped = data.map(toSocialPost);
+        const lbMap: Record<string, LikedByUser[]> = {};
+        for (const p of data) lbMap[`db-${p.id}`] = p.liked_by ?? [];
+        setLikedByMap(lbMap);
 
         // URL 带有 ?post_id=xxx（如从通知中心跳转）：目标帖置顶，其余随机打乱
         const postId = searchParams.get("post_id");
@@ -722,6 +741,7 @@ function SquareFeed() {
       <FeedView
         key={post.id}
         post={post}
+        likedBy={likedByMap[post.id]}
         onSwipe={(dir) =>
           setActiveIndex((i) =>
             dir === "next"

@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import CommentDrawer from "@/components/CommentDrawer";
+import LikedByUsers, { type LikedByUser } from "@/components/LikedByUsers";
 import { type CommentItem } from "@/data/comments";
 import {
   SPACE_USERS,
@@ -79,6 +80,10 @@ interface ApiPost {
   mention_username?: string | null;
   author_id: number;
   author_username: string;
+  /** 作者个人标签（资料页设置），旧版后端无此字段 */
+  author_tags?: string[] | null;
+  /** 点赞者列表（含个人标签），旧版后端无此字段 */
+  liked_by?: LikedByUser[];
   likes: number;
   comment_count?: number;
   created_at: string;
@@ -108,6 +113,7 @@ function apiCommentToItem(c: ApiComment): CommentItem {
   return {
     id: `c-${c.id}`,
     author: c.actor_username,
+    authorId: String(c.actor_id),
     avatar: c.actor_avatar || undefined,
     color: COMMENT_COLORS[c.id % COMMENT_COLORS.length],
     time: formatTime(c.created_at),
@@ -125,7 +131,8 @@ function toSocialPost(p: ApiPost): SocialPost {
     authorId: String(p.author_id),
     author: p.author_username,
     followers: 0,
-    tags: [],
+    // 作者个人标签（动态卡片展示）；liked_by 单独存映射给点赞用户区
+    tags: p.author_tags ?? [],
     images:
       p.image_urls && p.image_urls.length > 0
         ? p.image_urls
@@ -164,6 +171,8 @@ export default function OtherSpacePage() {
   const [likedComments, setLikedComments] = useState<Record<string, boolean>>({});
   // 每条动态的真实评论数（真实用户帖从后端 comment_count 初始化）
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
+  // 每条动态的点赞用户（含个人标签）：key = "db-{id}"，点赞排下方展示
+  const [likedByMap, setLikedByMap] = useState<Record<string, LikedByUser[]>>({});
   // 图片放大浏览：当前打开的图片列表与索引
   const [preview, setPreview] = useState<{ urls: string[]; index: number } | null>(null);
 
@@ -218,8 +227,14 @@ export default function OtherSpacePage() {
           .map(toSocialPost);
         // 每条动态的真实评论数（db-{id} → count）
         const counts: Record<string, number> = {};
-        for (const p of all) counts[`db-${p.id}`] = p.comment_count ?? 0;
+        // 每条动态的点赞用户（含个人标签）：点赞排下方展示
+        const lbMap: Record<string, LikedByUser[]> = {};
+        for (const p of all) {
+          counts[`db-${p.id}`] = p.comment_count ?? 0;
+          lbMap[`db-${p.id}`] = p.liked_by ?? [];
+        }
         setCommentCounts(counts);
+        setLikedByMap(lbMap);
         // 我赞过的动态 → 红心初始状态
         const token = getToken();
         if (token) {
@@ -625,6 +640,8 @@ export default function OtherSpacePage() {
                   {commentCounts[post.id] ?? 0}
                 </button>
               </div>
+              {/* 点赞用户区：每个点赞者头像/名字（点击跳对方空间）+ 该用户的个人标签 */}
+              <LikedByUsers users={likedByMap[post.id]} />
             </div>
           ))}
           {userPosts.length === 0 && (

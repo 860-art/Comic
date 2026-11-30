@@ -621,13 +621,27 @@ def _post_image_urls(post: Post) -> list[str]:
     return [post.image_url] if post.image_url else []
 
 
-def post_to_dict(post: Post) -> dict:
+def _user_tags_list(raw: str | None) -> list[str]:
+    """User.tags 是 JSON 数组字符串（如 '["悬疑","热血"]'），安全解析为列表。"""
+    try:
+        arr = json.loads(raw or "[]")
+        return [str(t) for t in arr if t] if isinstance(arr, list) else []
+    except Exception:
+        return []
+
+
+def post_to_dict(post: Post, db: Session | None = None) -> dict:
     """把 Post ORM 对象序列化为前端所需的 JSON（relationship 带出作者用户名）。
 
     created_at 在库里以 naive UTC 存储，序列化时补上 Z 后缀（ISO UTC），
     浏览器 new Date() 会自动换算为用户本地时区，避免出现"8小时前"时区偏差。
+
+    db 传入时额外带出（动态卡片展示用）：
+    - author_tags：作者在资料页设置的个人标签
+    - liked_by：点赞者列表（点赞以 notifications 表 type="like" 记录为准，
+      反查触发者带出名字/头像/个人标签），最多 10 个，点击可跳对方空间
     """
-    return {
+    data = {
         "id": post.id,
         "content": post.content,
         "image_url": post.image_url,
@@ -635,9 +649,30 @@ def post_to_dict(post: Post) -> dict:
         "mention_username": post.mention_user.username if post.mention_user else None,
         "author_id": post.author_id,
         "author_username": post.author.username,
+        "author_tags": _user_tags_list(post.author.tags),
         "likes": post.likes,
         "created_at": post.created_at.replace(tzinfo=timezone.utc).isoformat(),
+        "liked_by": [],
     }
+    if db is not None:
+        likers = (
+            db.query(User)
+            .join(Notification, Notification.actor_id == User.id)
+            .filter(Notification.type == "like", Notification.post_id == post.id)
+            .order_by(Notification.id.desc())
+            .limit(10)
+            .all()
+        )
+        data["liked_by"] = [
+            {
+                "id": u.id,
+                "username": u.username,
+                "avatar_url": u.avatar_url,
+                "tags": _user_tags_list(u.tags),
+            }
+            for u in likers
+        ]
+    return data
 
 
 # ===== FastAPI 应用 =====
@@ -2037,7 +2072,7 @@ def create_post(
         )
         db.commit()
 
-    return {"message": "发布成功", "post": post_to_dict(post)}
+    return {"message": "发布成功", "post": post_to_dict(post, db)}
 
 
 @app.get("/api/posts")
@@ -2053,7 +2088,7 @@ def list_posts(db: Session = Depends(get_db)):
     )
     result = []
     for p in posts:
-        d = post_to_dict(p)
+        d = post_to_dict(p, db)  # 传 db：带出作者标签与点赞者列表（卡片下方展示）
         d["comment_count"] = counts.get(p.id, 0)
         result.append(d)
     return result

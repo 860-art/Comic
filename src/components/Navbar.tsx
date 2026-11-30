@@ -37,7 +37,11 @@ function NavLinks() {
 export default function Navbar() {
   const pathname = usePathname();
   // 默认未登录（与 SSR 输出一致，避免水合不一致），路由变化时重新读取 localStorage
-  const [auth, setAuth] = useState<MockUser>({ isLoggedIn: false, username: "" });
+  const [auth, setAuth] = useState<MockUser>({
+    isLoggedIn: false,
+    username: "",
+    userId: null,
+  });
   // 未读通知数：> 0 时铃铛显示红点（每次路由变化重新拉取）
   const [unread, setUnread] = useState(0);
 
