@@ -332,8 +332,11 @@ class TranslationTask(Base):
     )
 
 
-# 每用户同时进行中任务上限（一张一张串行翻译：同时只处理 1 个任务）
-TASK_LIMIT_PER_USER = 1
+# 每用户同时排队中的任务上限：允许一次把整章所有页同时入队（worker 仍单线程
+# 串行执行，OCR 不并发，不会增加内存压力）；只限制排队数量，防止恶意刷队列。
+# 缓存命中（已 done）不占名额：create_translation_task 在限额检查前直接返回结果。
+# 服务器可用环境变量 TASK_LIMIT_PER_USER 覆盖（章节页数特别多时调大）。
+TASK_LIMIT_PER_USER = max(1, int(os.getenv("TASK_LIMIT_PER_USER", "30") or "30"))
 
 
 # ===== 阶段一：先建表，再执行任何模块级数据库查询 =====
@@ -806,10 +809,9 @@ def create_translation_task(
         .count()
     )
     if busy_count >= TASK_LIMIT_PER_USER:
-        raise HTTPException(
-            status_code=429,
-            detail=f"你有 {busy_count} 个翻译任务进行中，等这批完成后再提交",
-        )
+        # 用户端统一文案：已翻译页走缓存不经过这里，真正需要新翻译却又
+        # 排满时才提示「服务器忙」，不再弹「你有 N 个翻译任务进行中」
+        raise HTTPException(status_code=429, detail="服务器忙，请稍后再试")
     task = TranslationTask(
         comic_id=req.comic_id,
         page_id=page_id,
@@ -846,6 +848,49 @@ def get_translation_task(task_id: int, db: Session = Depends(get_db)):
     if task.status == "failed":
         resp["error"] = task.error
     return resp
+
+
+class CachedResultsRequest(BaseModel):
+    """批量查询已翻译页的译文缓存（进入阅读页时用）。"""
+
+    comic_id: int
+    page_ids: list[str]
+    target_lang: str = "zh"
+
+
+@app.post("/api/translate/cached")
+def get_cached_translations(
+    req: CachedResultsRequest, db: Session = Depends(get_db)
+):
+    """只读译文缓存：进入章节直接拿回所有已 done 页的译文。
+
+    - 不提交任务、不占「每用户排队上限」、不触发 429「服务器忙」；
+      已翻译过的章节即使别的章节还有任务在跑，也照样秒显示译文
+    - 公开接口：译文是按 comic_id+page_id+target_lang 的全局共享缓存，
+      与用户身份无关（与 GET /api/translate/tasks/{id} 一致，均无需登录）
+    - page_ids 最多 200 个，防止一次查太多
+    """
+    ids = [p.strip()[:128] for p in req.page_ids if p.strip()][:200]
+    lang = (req.target_lang or "zh").strip().lower() or "zh"
+    if not ids:
+        return {"results": {}}
+    rows = (
+        db.query(TranslationTask)
+        .filter(
+            TranslationTask.comic_id == req.comic_id,
+            TranslationTask.page_id.in_(ids),
+            TranslationTask.target_lang == lang,
+            TranslationTask.status == "done",
+        )
+        .all()
+    )
+    results: dict[str, list] = {}
+    for t in rows:
+        try:
+            results[t.page_id] = json.loads(t.result_json or "[]")
+        except Exception:
+            results[t.page_id] = []
+    return {"results": results}
 
 
 # 启动时后台预热 OCR 模型（加载常驻内存，避免首个用户请求承担模型加载等待）。

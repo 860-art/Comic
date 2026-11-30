@@ -119,6 +119,8 @@ export default function ComicReadPage({
   const pageStartRef = useRef<Record<number, number>>({});
   // 登录过期标志：401 后整章循环立即停止，避免每页都弹一次「重新登录」
   const authExpiredRef = useRef(false);
+  // 「服务器忙」提示去重：整章并行提交时可能多页同时收到 429，只弹一次
+  const busyToastRef = useRef(false);
   // 滴答时钟：仅存在翻译中的页面时每 10 秒触发一次重渲染，驱动超时按钮出现
   const [nowTick, setNowTick] = useState(0);
   // 注意：所有 Hook 必须放在组件顶部、任何提前 return 之前，
@@ -229,6 +231,50 @@ export default function ComicReadPage({
     };
   }, [params]);
 
+  // 进入章节：批量读取已翻译页的译文缓存，直接显示存的内容。
+  // 纯只读缓存查询，不提交翻译任务、不占排队名额，因此即使别的章节还有
+  // 任务在进行，也不会被「服务器忙 / 有翻译任务进行中」挡住。
+  useEffect(() => {
+    if (!images || images.length === 0 || !chapter || !comic) return;
+    let alive = true;
+    const loadCached = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/translate/cached`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            comic_id: Number(comic.id) || 0,
+            page_ids: images.map((_, i) => `${chapter.id}:${i}`),
+            target_lang: "zh",
+          }),
+        });
+        if (!res.ok) return;
+        const data: { results?: Record<string, TranslateBubble[]> } =
+          await res.json();
+        if (!alive || !data.results) return;
+        const cached: Record<number, TranslateBubble[]> = {};
+        const status: Record<number, PageTranslateStatus> = {};
+        for (const [pageId, bubbles] of Object.entries(data.results)) {
+          const idx = Number(pageId.split(":").pop());
+          if (!Number.isInteger(idx) || idx < 0 || idx >= images.length) continue;
+          cached[idx] = Array.isArray(bubbles) ? bubbles : [];
+          status[idx] = "success";
+        }
+        if (Object.keys(status).length === 0) return;
+        // 合并而非覆盖：不破坏正在翻译或刚完成的页面状态
+        setTranslations((prev) => ({ ...prev, ...cached }));
+        setPageStatus((prev) => ({ ...prev, ...status }));
+        setShowTranslated(true); // 有译文缓存 → 直接切到译文模式显示
+      } catch {
+        // 缓存读取失败不影响正常阅读与手动翻译
+      }
+    };
+    loadCached();
+    return () => {
+      alive = false;
+    };
+  }, [images, chapter?.id, comic?.id]);
+
   if (loading) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-zinc-950">
@@ -288,7 +334,8 @@ export default function ComicReadPage({
    * 单页翻译：幂等提交任务（POST /api/translate/tasks）→ 轮询状态直到终态。
    * 后端幂等键 comic_id+page_id+target_lang：已 done 直接返回结果；
    * queued/processing 返回同一 task_id 绝不重复执行；failed 未超限自动重置排队。
-   * 一张一张提交：当前页面完成（成功或失败）后才提交下一页。
+   * 整章由 runTranslate 一次性并行调用本函数，各页独立完成、先完成先显示。
+   * queueTimeoutMs：队列很长时整章等待时间放宽，避免误报「排队超时」。
    */
   /**
    * 登录过期统一处理：清掉本地失效 Token（否则再点翻译还是 401）、
@@ -316,7 +363,8 @@ export default function ComicReadPage({
   const runTaskForPage = async (
     src: string,
     i: number,
-    force: boolean
+    force: boolean,
+    queueTimeoutMs = 5 * 60 * 1000
   ): Promise<boolean> => {
     setPageStatus((prev) => ({ ...prev, [i]: "loading" }));
     pageStartRef.current[i] = Date.now();
@@ -352,6 +400,20 @@ export default function ComicReadPage({
         handleAuthExpired();
         return false;
       }
+      if (res.status === 429) {
+        // 队列真的排满（新页需要翻译）→ 统一提示「服务器忙，请稍后再试」；
+        // 已翻译页走缓存接口，不会走到这里，也不会再弹「有翻译任务进行中」
+        setPageStatus((prev) => ({ ...prev, [i]: "error" }));
+        if (!busyToastRef.current) {
+          busyToastRef.current = true;
+          setToastMsg("服务器忙，请稍后再试");
+          setTimeout(() => {
+            setToastMsg(null);
+            busyToastRef.current = false;
+          }, 3000);
+        }
+        return false;
+      }
       if (!res.ok || !data?.task_id) {
         setPageStatus((prev) => ({ ...prev, [i]: "error" }));
         setToastMsg(data?.detail ?? "任务提交失败");
@@ -369,9 +431,10 @@ export default function ComicReadPage({
         return false;
       }
       // queued / processing → 每 2 秒轮询一次，直到 done/failed。
-      // 硬超时 5 分钟：后端预热队列积压时也不让页面永远卡「翻译中」
+      // 硬超时随队列规模放宽：整章一次入队时后面的页要排队等前面页翻完，
+      // 固定 5 分钟会把正常排队误判成超时（超过 2 分钟仍有「重新翻译」兜底）
       const taskId: number = data.task_id;
-      const deadline = Date.now() + 5 * 60 * 1000;
+      const deadline = Date.now() + queueTimeoutMs;
       for (;;) {
         if (Date.now() > deadline) {
           setPageStatus((prev) => ({ ...prev, [i]: "error" }));
@@ -439,15 +502,23 @@ export default function ComicReadPage({
       setPageStatus({});
     }
 
-    // 串行流水线：一张一张提交，页 i 完成（成功/失败）后才提交页 i+1，
-    // 后端 worker 单页串行执行，先完成的页面先渲染
-    let okCount = 0;
-    for (let i = 0; i < pages.length; i++) {
-      if (authExpiredRef.current) break; // 登录过期 → 停止整章，避免每页重复弹窗
-      const ok = await runTaskForPage(pages[i], i, force);
-      if (ok) okCount++;
-    }
+    // 整章一次性入队：所有页同时提交、各自独立轮询，先完成的页面先渲染。
+    // 已翻译页由后端幂等直接返回 done 结果（或进页面时已从缓存加载），
+    // 不再被前面的页阻塞；worker 仍单线程串行跑 OCR（2核4G 防 OOM），
+    // 排队顺序由后端按用户轮转公平调度，整体耗时不变但等待体验大幅改善。
+    // 队列超时按页数放宽：每页约 1 分钟，额外留 5 分钟，上限 30 分钟。
+    const queueTimeoutMs =
+      Math.min(30, Math.max(5, pages.length + 5)) * 60 * 1000;
+    const results = await Promise.all(
+      pages.map((src, i) => {
+        if (authExpiredRef.current) return Promise.resolve(false);
+        // 非重译且该页已有译文（缓存/本次已完成）→ 跳过，绝不重复提交
+        if (!force && translations[i] !== undefined) return Promise.resolve(true);
+        return runTaskForPage(src, i, force, queueTimeoutMs);
+      })
+    );
     if (authExpiredRef.current) return; // 已安排跳登录页，不覆盖提示
+    const okCount = results.filter(Boolean).length;
 
     setToastMsg(
       okCount === pages.length
